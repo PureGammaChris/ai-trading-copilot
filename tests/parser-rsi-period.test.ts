@@ -32,4 +32,18 @@ if r < 30
     expect(period("df['rsi'] = ta.RSI(df['close'], timeperiod=7)")).toBe(7);
     expect(period("df['rsi'] = pta.rsi(df['close'], length=10)")).toBe(10);
   });
+
+  it.each([
+    ['ta.rsi((high + low) / 2, 21)', 21],
+    ['ta.rsi(math.max(high, low), 9)', 9],
+    ['ta.rsi(\n    close,\n    21\n)', 21],
+    ["ta.RSI(df['price), adjusted'], timeperiod=7)", 7],
+  ] as const)('reads the literal period in %s', (source, expected) => {
+    expect(period(source)).toBe(expected);
+  });
+
+  it('does not substitute another numeric argument for a variable or expression', () => {
+    expect(period('pta.rsi(close, lookback, 5)')).toBe(14);
+    expect(period('ta.rsi(close, 7 + 2)\nplot(ta.sma(close, 50))')).toBe(14);
+  });
 });

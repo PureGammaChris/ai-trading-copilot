@@ -49,6 +49,31 @@ function normalizePercent(value: number | undefined): number | undefined {
   return absolute <= 1 ? absolute * 100 : absolute;
 }
 
+function extractRsiCallPeriod(source: string): number | undefined {
+  // A comma separates the source from the period only at the RSI call's own depth.
+  // Skip quoted strings so a column name can itself contain a comma or bracket.
+  const tokens = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\brsi\s*\(|[()[\]{},]/gi;
+  const literal = /\s*(?:(?:timeperiod|length|period|window)\s*=\s*)?(\d+(?:\.\d+)?)\s*[,)]/iy;
+  const awaitingFirstComma: boolean[] = [];
+  for (const match of source.matchAll(tokens)) {
+    const token = match[0];
+    if (token.startsWith('"') || token.startsWith("'")) continue;
+    if (token.endsWith('(') || token === '[' || token === '{') {
+      awaitingFirstComma.push(/^rsi/i.test(token));
+    } else if (token === ',') {
+      const level = awaitingFirstComma.length - 1;
+      if (!awaitingFirstComma[level]) continue;
+      awaitingFirstComma[level] = false;
+      literal.lastIndex = match.index + 1;
+      const period = Number(literal.exec(source)?.[1]);
+      if (Number.isFinite(period)) return period;
+    } else {
+      awaitingFirstComma.pop();
+    }
+  }
+  return undefined;
+}
+
 function collectIndicators(source: string): IndicatorSpec[] {
   const lower = source.toLowerCase();
   const indicators: IndicatorSpec[] = [];
@@ -56,11 +81,7 @@ function collectIndicators(source: string): IndicatorSpec[] {
   if (lower.includes('rsi')) {
     const period = extractNumeric(source, [
       /rsi[_\s-]?period\s*[:=]\s*(\d+(?:\.\d+)?)/i,
-      // The period must come from the RSI call itself (second positional or a
-      // period keyword argument), never from another indicator's arguments:
-      // `ta.EMA(df, timeperiod=200)` or a later `ta.sma(close, 50)` line.
-      /rsi\s*\([^(),\n]*,\s*(?:(?:timeperiod|length|period|window)\s*=\s*)?(\d+(?:\.\d+)?)\s*[,)]/i,
-    ]) ?? 14;
+    ]) ?? extractRsiCallPeriod(source) ?? 14;
     indicators.push({ name: 'RSI', params: { period }, evidence: `Detected RSI usage (period ${period}).` });
   }
 
