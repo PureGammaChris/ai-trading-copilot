@@ -5,8 +5,9 @@ function detectLanguage(source: string): StrategyLanguage {
   const lower = source.toLowerCase();
   if (lower.includes('istrategy') || lower.includes('populate_entry_trend') || lower.includes('freqtrade')) return 'freqtrade';
   if (lower.includes('script_strategy_base') || lower.includes('hummingbot')) return 'hummingbot';
-  if (lower.includes('//@version=') || lower.includes('strategy.entry(') || lower.includes('ta.rsi(')) return 'pine';
-  if (/\bdef\s+\w+\s*\(/.test(source) || /\bimport\s+/.test(source) || /\bif\s+.+:/.test(source)) return 'python';
+  if (lower.includes('//@version=') || lower.includes('strategy.entry(')) return 'pine';
+  if (/^\s*#/m.test(source) || /\bdef\s+\w+\s*\(/.test(source) || /\bimport\s+/.test(source) || /\bif\s+.+:/.test(source)) return 'python';
+  if (lower.includes('ta.rsi(')) return 'pine';
   return 'unknown';
 }
 
@@ -49,18 +50,54 @@ function normalizePercent(value: number | undefined): number | undefined {
   return absolute <= 1 ? absolute * 100 : absolute;
 }
 
-function collectIndicators(source: string): IndicatorSpec[] {
+function rsiCode(source: string, language: StrategyLanguage): string {
+  // The capture matches either a single or a triple quote. Its backreference
+  // keeps comment markers and escaped quotes inside a string out of the code.
+  const quoted = /("""|'''|"|')(?:\\[\s\S]|(?!\1)[^\\])*\1/;
+  const comment = language === 'pine' ? /\/\/[^\r\n]*/ : /#[^\r\n]*/;
+  return source.replace(new RegExp(quoted.source + '|' + comment.source, 'g'), (token) => {
+    // Preserve indicator column names such as df['rsi'] and df['rsi_14'].
+    if (/^["']rsi[\w-]*["']$/i.test(token)) return token;
+    return token.startsWith('"') || token.startsWith("'") ? '__string__' : ' ';
+  });
+}
+
+function extractRsiCallPeriod(source: string): number | undefined {
+  const groups: ({ argumentStart: number; index: number } | null)[] = [];
+  for (const token of source.matchAll(/\brsi\s*\(|[()[\]{},]/gi)) {
+    const text = token[0];
+    if (text.endsWith('(') || text === '[' || text === '{') {
+      groups.push(/^rsi/i.test(text) ? { argumentStart: token.index + text.length, index: 0 } : null);
+      continue;
+    }
+
+    // Only a separator at this call's depth ends an RSI argument. A named
+    // period can appear anywhere, a positional period is the second argument.
+    const call = groups.at(-1);
+    if (call) {
+      const argument = source.slice(call.argumentStart, token.index).trim();
+      const literal = /^(?:(timeperiod|length|period|window)\s*=\s*)?(\d+(?:\.\d+)?)$/i.exec(argument);
+      if (literal && (literal[1] || call.index === 1)) {
+        const period = Number(literal[2]);
+        if (Number.isFinite(period)) return period;
+      }
+      call.argumentStart = token.index + 1;
+      call.index++;
+    }
+    if (text !== ',') groups.pop();
+  }
+  return undefined;
+}
+
+function collectIndicators(source: string, language: StrategyLanguage): IndicatorSpec[] {
   const lower = source.toLowerCase();
   const indicators: IndicatorSpec[] = [];
 
-  if (lower.includes('rsi')) {
-    const period = extractNumeric(source, [
+  const code = rsiCode(source, language);
+  if (/rsi/i.test(code)) {
+    const period = extractNumeric(code, [
       /rsi[_\s-]?period\s*[:=]\s*(\d+(?:\.\d+)?)/i,
-      // The period must come from the RSI call itself (second positional or a
-      // period keyword argument), never from another indicator's arguments:
-      // `ta.EMA(df, timeperiod=200)` or a later `ta.sma(close, 50)` line.
-      /rsi\s*\([^(),\n]*,\s*(?:(?:timeperiod|length|period|window)\s*=\s*)?(\d+(?:\.\d+)?)\s*[,)]/i,
-    ]) ?? 14;
+    ]) ?? extractRsiCallPeriod(code) ?? 14;
     indicators.push({ name: 'RSI', params: { period }, evidence: `Detected RSI usage (period ${period}).` });
   }
 
@@ -164,7 +201,7 @@ export function parseStrategy(source: string, name = 'Untitled Strategy'): Strat
       symbols: extractSymbols(trimmed),
       timeframe: extractTimeframe(trimmed),
     },
-    indicators: collectIndicators(trimmed),
+    indicators: collectIndicators(trimmed, language),
     entries,
     exits,
     risk: {
