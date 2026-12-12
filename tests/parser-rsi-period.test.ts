@@ -46,4 +46,29 @@ if r < 30
     expect(period('pta.rsi(close, lookback, 5)')).toBe(14);
     expect(period('ta.rsi(close, 7 + 2)\nplot(ta.sma(close, 50))')).toBe(14);
   });
+
+  it('ignores Pine examples in comments and string literals', () => {
+    const examples = `//@version=6
+// ta.rsi(close, 9)
+note = "rsi_period = 7; // ta.rsi(close, 5)" // rsi_period = 3`;
+    expect(period(examples)).toBeUndefined();
+    expect(period(examples + '\nr = ta.rsi(close, 21)')).toBe(21);
+  });
+
+  it('ignores Python comments and docstrings while preserving floor division', () => {
+    const source = `import pandas_ta as pta
+"""Example with "quotes":
+rsi_period = 5
+"""
+# pta.rsi(close, 7)
+r = pta.rsi(close // 2,  # leave the source rounded
+            length=21)`;
+    expect(period(source)).toBe(21);
+    expect(period("if df['rsi'] < 35:\n    enter_long()")).toBe(14);
+  });
+
+  it('accepts a named literal period before the source argument', () => {
+    expect(period('ta.rsi(length=21, source=close)')).toBe(21);
+    expect(period('ta.RSI(timeperiod=lookback, real=close)')).toBe(14);
+  });
 });
