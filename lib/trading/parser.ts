@@ -66,7 +66,9 @@ function rsiCode(source: string, language: StrategyLanguage): string {
   return source.replace(new RegExp(quoted.source + '|' + comment.source, 'g'), (token) => {
     // Preserve indicator column names such as df['rsi'] and df['rsi_14'].
     if (/^["']rsi[\w-]*["']$/i.test(token)) return token;
-    return token.startsWith('"') || token.startsWith("'") ? '__string__' : ' ';
+    // Keep offsets and line breaks so rule evidence can quote the original source.
+    const mask = token.startsWith('"') || token.startsWith("'") ? '_' : ' ';
+    return token.replace(/[^\r\n]/g, mask);
   });
 }
 
@@ -97,10 +99,9 @@ function extractRsiCallPeriod(source: string): number | undefined {
   return undefined;
 }
 
-function collectIndicators(source: string, language: StrategyLanguage): IndicatorSpec[] {
+function collectIndicators(source: string, code: string): IndicatorSpec[] {
   const indicators: IndicatorSpec[] = [];
 
-  const code = rsiCode(source, language);
   if (mentionsToken(code, 'rsi')) {
     const period = extractNumeric(code, [
       /rsi[_\s-]?period\s*[:=]\s*(\d+(?:\.\d+)?)/i,
@@ -117,29 +118,29 @@ function collectIndicators(source: string, language: StrategyLanguage): Indicato
   return indicators;
 }
 
-function collectRules(source: string): { entries: StrategyRule[]; exits: StrategyRule[] } {
+function collectRules(source: string, code: string): { entries: StrategyRule[]; exits: StrategyRule[] } {
   const entries: StrategyRule[] = [];
   const exits: StrategyRule[] = [];
 
   // The comparison must directly follow the RSI operand: no other `<`/`>` in
   // between, so `rsi < 30 and volume > 0` does not yield an `RSI > 0` exit.
-  const rsiLongEntry = source.match(/(?<![a-z])rsi(?![a-z])[^\n<>]{0,80}?<\s*(\d+(?:\.\d+)?)/i);
+  const rsiLongEntry = /(?<![a-z])rsi(?![a-z])[^\n<>]{0,80}?<\s*(\d+(?:\.\d+)?)/i.exec(code);
   if (rsiLongEntry) {
     entries.push({
       side: 'entry',
       direction: 'long',
       expression: `RSI < ${rsiLongEntry[1]}`,
-      evidence: rsiLongEntry[0].trim(),
+      evidence: source.slice(rsiLongEntry.index, rsiLongEntry.index + rsiLongEntry[0].length),
     });
   }
 
-  const rsiLongExit = source.match(/(?<![a-z])rsi(?![a-z])[^\n<>]{0,80}?>\s*(\d+(?:\.\d+)?)/i);
+  const rsiLongExit = /(?<![a-z])rsi(?![a-z])[^\n<>]{0,80}?>\s*(\d+(?:\.\d+)?)/i.exec(code);
   if (rsiLongExit) {
     exits.push({
       side: 'exit',
       direction: 'flat',
       expression: `RSI > ${rsiLongExit[1]}`,
-      evidence: rsiLongExit[0].trim(),
+      evidence: source.slice(rsiLongExit.index, rsiLongExit.index + rsiLongExit[0].length),
     });
   }
 
@@ -169,7 +170,8 @@ export function parseStrategy(source: string, name = 'Untitled Strategy'): Strat
   if (!trimmed) throw new Error('Strategy source is empty.');
 
   const language = detectLanguage(trimmed);
-  const { entries, exits } = collectRules(trimmed);
+  const code = rsiCode(trimmed, language);
+  const { entries, exits } = collectRules(trimmed, code);
   const warnings: string[] = [];
   if (entries.length === 0) warnings.push('No deterministic entry rule could be extracted.');
   if (exits.length === 0) warnings.push('No deterministic exit rule could be extracted.');
@@ -210,7 +212,7 @@ export function parseStrategy(source: string, name = 'Untitled Strategy'): Strat
       symbols: extractSymbols(trimmed),
       timeframe: extractTimeframe(trimmed),
     },
-    indicators: collectIndicators(trimmed, language),
+    indicators: collectIndicators(trimmed, code),
     entries,
     exits,
     risk: {

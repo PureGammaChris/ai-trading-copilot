@@ -44,6 +44,21 @@ describe('runBacktest', () => {
     expect(Number.isFinite(result.metrics.maxDrawdownPct)).toBe(true);
   });
 
+  it('uses executable RSI thresholds when earlier examples disagree', () => {
+    const source = `
+      # Example: if rsi < 15
+      note = "exit when rsi > 95"
+      df['rsi'] = ta.RSI(df['close'].shift(1), timeperiod=7)
+      if df['rsi'] < 35:
+          enter_long()
+      elif df['rsi'] > 65:
+          exit_long()
+    `;
+
+    const result = runBacktest(parseStrategy(source), candlesFrom(Array(32).fill(100)));
+    expect(result.assumptions).toMatchObject({ rsiPeriod: 7, longEntryRsi: 35, longExitRsi: 65 });
+  });
+
   it('evaluates a close signal and fills at the next candle open', () => {
     const source = `
       rsi_period = 3

@@ -52,6 +52,24 @@ class Cross(IStrategy):
     expect(parseStrategy('r = ta.rsi(close, 9)').indicators[0]?.name).toBe('RSI');
   });
 
+  it('ignores RSI thresholds in Pine comments and chart text', () => {
+    const ir = parseStrategy(`//@version=6
+// rsi < 10
+note = "rsi > 90"
+if ta.rsi(close, 21) < 40 and volume > 0
+    strategy.entry("L", strategy.long)
+if ta.rsi(close, 21) > 60
+    strategy.close("L")`);
+
+    expect(ir.entries[0]?.expression).toBe('RSI < 40');
+    expect(ir.exits[0]?.expression).toBe('RSI > 60');
+  });
+
+  it('preserves the original column name in RSI rule evidence', () => {
+    const ir = parseStrategy("if ta.RSI(df['close'], timeperiod=7) < 30: enter_long()");
+    expect(ir.entries[0]?.evidence).toBe("RSI(df['close'], timeperiod=7) < 30");
+  });
+
   it('binds RSI thresholds to the comparison that follows the RSI operand', () => {
     const ir = parseStrategy(`
       if ta.rsi(close, 14) < 30 and volume > 0:
