@@ -85,6 +85,12 @@ execution.slippageBps
 sourceHash
 ```
 
+### Interpreting RSI parameters
+
+Check `indicators`, `entries`, and `exits` before running a simulation. The parser reads a literal `rsi_period` assignment first, then looks for a numeric period in an RSI call. For example, `ta.rsi(math.max(high, low), 9)` yields 9. Named arguments such as `timeperiod=7` also work across line breaks. A variable or expression such as `length=lookback` cannot be evaluated and the period defaults to 14 when no literal period is found.
+
+The parser ignores example comparisons in Python and Pine comments and string literals. It preserves RSI column references such as `df['rsi'] < 35`. When it cannot extract a threshold, the simulator defaults to 30 for entry and 70 for exit. Review the returned `assumptions` for the values used.
+
 ## Backtest scope
 
 The built-in `v0.5.0` simulator intentionally supports a narrow, explicit contract:
@@ -94,6 +100,8 @@ The built-in `v0.5.0` simulator intentionally supports a narrow, explicit contra
 - signals evaluated at candle close with signal-driven fills at the next candle open
 - extracted stop-loss/take-profit handling plus configurable fixed fee/slippage
 - deterministic position allocation
+
+An extracted long stop of 100% or more disables the simulated stop. For example, Freqtrade's `stoploss = -1` appears as `risk.stopLossPct = 100` in the parsed strategy. The risk report flags missing stop coverage and the simulation runs without a stop.
 
 It does **not** silently claim support for unsupported strategy semantics. Queue position, order-book depth, partial fills, funding, borrow costs, liquidation, and venue-specific order behavior are future adapter responsibilities.
 
@@ -171,7 +179,7 @@ Dependencies are pinned to exact versions in `package.json` instead of `latest` 
 
 ## Local setup
 
-Node.js 22+ and npm 11.6+ are required. CI pins npm 11.14.0 to avoid the npm 10.9.x Arborist peer-resolution crash seen on current Node 22 GitHub runners.
+Node.js 22.13.0+ and npm 11.6.0+ are required. CI pins npm 11.14.0 to avoid the npm 10.9.x Arborist peer-resolution crash seen on current Node 22 GitHub runners.
 
 ```bash
 npm --version

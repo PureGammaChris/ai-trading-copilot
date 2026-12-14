@@ -35,10 +35,11 @@ For deployment platforms, use `/api/health` as liveness only. Add a separate aut
 | Invalid strategy/API input | 4xx |
 | Unsupported backtest strategy semantics | 422 |
 | Binance public upstream failure | 502 |
-| Binance timeout | 504 |
+| Binance timeout, including a stalled response body | 504 |
 | AI review provider failure | deterministic analysis succeeds with fallback metadata |
 | Chat without AI configuration | 503 |
-| Oversized chat request | 413 |
+| Invalid chat messages, tool inputs, or client-supplied system messages | 400 |
+| Chat request exceeding 1,000,000 characters | 413 |
 | Malformed market payload | fail closed; no metrics are produced |
 
 ## Historical-data semantics
